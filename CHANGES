@@ -1,3 +1,6 @@
+2.1.0 20261224
+CR: Configuration: Added optional IMAP expunge (default off)
+
 2.0.1 20240401
 BF: Review: Optimizations and corrections
 BF: Build: Optimization of the release info process

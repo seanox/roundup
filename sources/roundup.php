@@ -1,10 +1,6 @@
 <?php
 /**
- * LIZENZBEDINGUNGEN - Seanox Software Solutions ist ein Open-Source-Projekt, im
- * Folgenden Seanox Software Solutions oder kurz Seanox genannt.
- * Diese Software unterliegt der Version 2 der Apache License.
- *
- * Roundup, IMAP Background Filter and Washer
+ * Seanox Roundup, IMAP Background Filter and Washer
  * Copyright (C) 2022 Seanox Software Solutions
  *
  * Licensed under the Apache License, Version 2.0 (the "License"); you may not
@@ -20,19 +16,17 @@
  * the License.
  *
  *     DESCRIPTION
- *
+ *     ----
  * Roundup is an IMAP-based mail filter, washer and (re)organizer that works in
  * the background, e.g. as a cron job. This tool uses IMAP to move rule based
  * mails in a mailbox. The rules for this are a combination of regular and
  * logical expressions.
- *
- * @author  Seanox Software Solutions
- * @version 2.0.0 20220409
  */
 const SECTION_ACCOUNT = "ACCOUNT";
 const SECTION_COMMON = "COMMON";
 
 const SECTION_COMMON_OVERSIZE = "OVERSIZE";
+const SECTION_COMMON_EXPUNGE = "EXPUNGE";
 
 const URL_SCHEME = "scheme";
 const URL_HOST = "host";
@@ -550,13 +544,17 @@ function main() {
 
     output_log("Analysis started");
 
+    $expunge = configuration_get(SECTION_COMMON);
+    $expunge = @$expunge[SECTION_COMMON_EXPUNGE];
+    $expunge = in_array($expunge, array(TRUE, 1, "1"), TRUE);
+
     $filters = message_filter_list();
     $session = session_open();
     $sequences = array();
     $whitelist = array();
 
     foreach ($filters as $filter) {
-          
+
         $imap = imap_open_url($filter[FILTER_ACCOUNT], $filter[FILTER_SOURCE]);
         $real = imap_mailbox_real($imap);
         if ($real) {
@@ -567,7 +565,7 @@ function main() {
                 $sequence = [$next, imap_uid($imap, imap_check($imap)->Nmsgs)];
             } else $sequence = [$next, 0];
             $sequences[$hash] = $sequence;
-        } else output_log("Invalid source mailbox found in: #{$filter[FILTER_NUMBER]} {$filter[FILTER_ACCOUNT]} {$filter[FILTER_SOURCE]} > {$filter[FILTER_TARGET]}");   
+        } else output_log("Invalid source mailbox found in: #{$filter[FILTER_NUMBER]} {$filter[FILTER_ACCOUNT]} {$filter[FILTER_SOURCE]} > {$filter[FILTER_TARGET]}");
         imap_close($imap);
 
         if (!preg_match("/NOTHING/i", $filter[FILTER_TARGET])) {
@@ -580,10 +578,10 @@ function main() {
     }
 
     output_log("Start analysis");
-    foreach ($filters as $filter) {  
-        
+    foreach ($filters as $filter) {
+
         output_log("Start #{$filter[FILTER_NUMBER]} {$filter[FILTER_ACCOUNT]} {$filter[FILTER_SOURCE]} > {$filter[FILTER_TARGET]}");
-        
+
         $imap = @imap_open_url($filter[FILTER_ACCOUNT], $filter[FILTER_SOURCE]);
         if (!$imap) {
             output_log("Connection failed");
@@ -592,17 +590,17 @@ function main() {
         output_log("Connection successfully established");
 
         $uids = array();
-        
+
         $target = $filter[FILTER_TARGET];
         $target = preg_replace("/^\/+/", "", $target);
         $target = preg_replace("/\/+$/", "", $target);
-        $target = preg_replace("/\/+/", ".", $target);    
-            
+        $target = preg_replace("/\/+/", ".", $target);
+
         $hash = imap_hash_mailbox($imap);
         $sequence = array_key_exists($hash, $sequences) ? $sequences[$hash] : null;
         $overview = $sequence && $sequence[0] <= $sequence[1] ? imap_fetch_overview($imap, implode(":", $sequence), FT_UID) : array();
         output_log(sprintf("Found %d new message(s)", count($overview)));
-        foreach ($overview as $entry) {  
+        foreach ($overview as $entry) {
             $uid = @imap_uid($imap, $entry->msgno);
             if (!$uid)
                 continue;
@@ -628,7 +626,10 @@ function main() {
         
         if ($uids && count($uids)) {
             imap_mail_move($imap, implode(",", $uids), $target, CP_UID);
-            imap_expunge($imap);
+            if ($expunge) {
+                output_log("Expunge deletes messages marked for deletion");
+                imap_expunge($imap);
+            }
         }    
         
         imap_close($imap);
